@@ -19,7 +19,7 @@ from provisions import normalise_list, normalise_court  # noqa: E402
 
 COLUMNS = ['ID', 'Subject', 'Topic', 'Side', 'Entry', 'Citations', 'Relied Upon', 'Contrary Authority',
            'Case Title', 'Court', 'Judges', 'Outcome', 'Provisions', 'Status', 'Review Note', 'Updated',
-           'Source Text', 'Heading']
+           'Source Text', 'Heading', 'Argued By', 'Assisted By']
 STATUSES = {'verified': 'Verified', 'unverified': 'Unverified', 'needs correction': 'Needs correction',
             'under review': 'Needs correction', 'hidden': 'Hidden', 'draft': 'Hidden'}
 
@@ -90,7 +90,7 @@ def main():
         side = row.get('Side', '').title()
         if side not in ('Accused', 'Complainant'):
             side = ''
-        records.append(dict(
+        rec = dict(
             id=rid, subject=subject, topic=row.get('Topic', ''), side=side,
             heading=row.get('Heading', ''), text=entry,
             citations=cites, relied=relied, contrary=contrary,
@@ -99,7 +99,13 @@ def main():
             outcome=row.get('Outcome') or auto['outcome'],
             provisions=normalise_list(split_list(row.get('Provisions')) or auto['provisions']),
             status=status, updated=row.get('Updated', ''),
-        ))
+        )
+        # Counsel columns: filled only for the firm's own matters, so keep them out of other records.
+        if row.get('Argued By'):
+            rec['argued'] = row['Argued By']
+        if row.get('Assisted By'):
+            rec['assisted'] = row['Assisted By']
+        records.append(rec)
 
     if len(records) < 10:
         sys.exit(f'ERROR: only {len(records)} usable rows found; refusing to overwrite the database.')

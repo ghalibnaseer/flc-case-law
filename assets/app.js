@@ -34,7 +34,7 @@
     DB = data.records.map(function (r, i) {
       r._i = i;
       var cites = r.citations.concat(r.relied, r.contrary);
-      r._hay = [r.heading, r.text, r.topic, r.subject, r.title, r.court, r.outcome, (r.judges || []).join(' '),
+      r._hay = [r.heading, r.text, r.topic, r.subject, r.title, r.court, r.outcome, (r.judges || []).join(' '), r.argued || '', r.assisted || '',
         (r.provisions || []).join(' '), cites.join(' ')].join(' ').toLowerCase();
       r._compact = compact(r._hay);
       r.citations.forEach(function (c) { (byCite[c] = byCite[c] || { main: [], rel: [], con: [] }).main.push(r); });
@@ -298,6 +298,8 @@
       });
     }
     var refs = [];
+    if (r.argued) refs.push('<div class="refrow counsel"><span class="lbl">Argued by</span><span class="who">' + hl(r.argued, ts) + '</span></div>');
+    if (r.assisted) refs.push('<div class="refrow counsel"><span class="lbl">Assisted by</span><span class="who">' + hl(r.assisted, ts) + '</span></div>');
     if (r.relied.length) refs.push(refRow('Relied upon', r.relied, ''));
     if (r.contrary.length) refs.push(refRow('Contrary', r.contrary, 'contra'));
     var others = 0;
