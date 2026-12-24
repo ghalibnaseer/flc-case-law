@@ -153,6 +153,12 @@ mark { background: #F3E2B8; color: var(--ink); padding: 0 1px; }
 .more button:hover { border-color: var(--gold); color: var(--gold); }
 .empty { border: 1px dashed var(--rule); padding: 28px; text-align: center; color: var(--ink-2); }
 
+/* Spelling correction */
+.spelling { margin: 0 0 14px; font-size: 14.5px; color: var(--ink-2); }
+.spelling strong { color: var(--ink); }
+.try-exact { border: 0; background: none; padding: 4px 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.try-exact:hover { color: var(--ink); }
+
 /* No results: nearest searches */
 .empty p { margin: 0 0 10px; }
 .empty .empty-h { font-family: var(--display); font-size: 22px; color: var(--ink); }

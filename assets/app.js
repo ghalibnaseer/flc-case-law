@@ -113,7 +113,14 @@
     ['mflo', 'muslim family laws'], ['fir', 'f.i.r', 'first information report'],
     ['lhc', 'lahore high court'], ['ihc', 'islamabad high court'], ['shc', 'sindh high court'],
     ['phc', 'peshawar high court'], ['bhc', 'balochistan high court'], ['fcc', 'federal constitutional court'],
-    ['dna', 'd.n.a'], ['atc', 'anti-terrorism court'], ['ata', 'anti-terrorism act']
+    ['dna', 'd.n.a'], ['atc', 'anti-terrorism court'], ['ata', 'anti-terrorism act'],
+    /* Names and legal words that are spelt in more than one way: any form finds them all. */
+    ['muhammad', 'mohammad', 'mohammed', 'muhammed', 'mohamed', 'mohd'], ['ahmad', 'ahmed'], ['hussain', 'husain', 'hussein'],
+    ['shakeel', 'shakil'], ['rehman', 'rahman'], ['sheikh', 'shaikh'], ['iqbal', 'eqbal'], ['saeed', 'saeid'],
+    ['chaudhry', 'chaudhary', 'choudhry', 'choudhary', 'chaudhri'], ['bashir', 'basheer'], ['nazir', 'nazeer'],
+    ['qatl', 'qatal'], ['mehr', 'mahr'], ['khula', 'khulla'], ['talaq', 'talak'], ['wakf', 'waqf'], ['hiba', 'hibba'],
+    ['judgment', 'judgement'], ['defence', 'defense'], ['licence', 'license'], ['honour', 'honor'],
+    ['offence', 'offense'], ['baluchistan', 'balochistan']
   ];
   var SYN = {}, PHRASES = [];
   SYNONYMS.forEach(function (g) {
@@ -142,6 +149,75 @@
     }
     return false;
   }
+  /* ---------- spelling ---------- */
+  /* A typed word that no entry contains is replaced by the closest word that entries do use. */
+  var VOCAB = null, WORDS = [], FIXES = {}, HYPHEN = {};
+  function buildVocab() {
+    VOCAB = Object.create(null);
+    var plain = Object.create(null);   // entries that write the word without a hyphen
+    DB.forEach(function (r) {
+      var seen = Object.create(null);
+      (r._hay.match(/[a-z]{3,}/g) || []).forEach(function (w) { if (!seen[w]) { seen[w] = 1; VOCAB[w] = (VOCAB[w] || 0) + 1; plain[w] = (plain[w] || 0) + 1; } });
+      (r._hay.match(/[a-z]+(?:-[a-z]+)+/g) || []).forEach(function (h) {   // "pre-emption" is also known as "preemption"
+        var w = h.replace(/-/g, '');
+        if (!seen[w]) { seen[w] = 1; VOCAB[w] = (VOCAB[w] || 0) + 1; plain[w] = plain[w] || 0; HYPHEN[w] = h; } else if (!HYPHEN[w]) HYPHEN[w] = h;
+      });
+    });
+    Object.keys(HYPHEN).forEach(function (w) { if (plain[w] * 2 > VOCAB[w]) delete HYPHEN[w]; });
+    WORDS = Object.keys(VOCAB).sort();
+  }
+  function isWordStart(t) {   // true while a real word is still being typed
+    var lo = 0, hi = WORDS.length;
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (WORDS[mid] < t) lo = mid + 1; else hi = mid; }
+    return lo < WORDS.length && WORDS[lo].indexOf(t) === 0;
+  }
+  function vowel(c) { return 'aeiouy'.indexOf(c) >= 0; }
+  /* Edit distance in which the usual slips (swapped letters, wrong vowel, doubled letter) cost less. */
+  function distance(a, b, max) {
+    var n = a.length, m = b.length, pp = [], p = [], c, i, j;
+    for (j = 0; j <= m; j++) p[j] = j;
+    for (i = 1; i <= n; i++) {
+      c = [i]; var best = i;
+      for (j = 1; j <= m; j++) {
+        var x = a[i - 1], y = b[j - 1];
+        var sub = x === y ? 0 : (vowel(x) && vowel(y) ? 0.7 : 1);
+        var del = x === a[i - 2] ? 0.5 : 1, ins = y === b[j - 2] ? 0.5 : 1;
+        var v = Math.min(p[j - 1] + sub, p[j] + del, c[j - 1] + ins);
+        if (i > 1 && j > 1 && x === b[j - 2] && a[i - 2] === y && x !== y) v = Math.min(v, pp[j - 2] + 0.7);
+        c[j] = v; if (v < best) best = v;
+      }
+      if (best > max + 1) return 99;
+      pp = p; p = c;
+    }
+    return p[m];
+  }
+  function nearest(t) {
+    if (t in FIXES) return FIXES[t];
+    var max = t.length < 6 ? 1 : t.length < 9 ? 1.7 : 2.4, best = '', bs = 1e9;
+    WORDS.forEach(function (w) {
+      if (Math.abs(w.length - t.length) > 2 || VOCAB[w] < 2) return;
+      var d = distance(t, w, max);
+      if (d > max) return;
+      var s = d + (w[0] === t[0] ? 0 : 0.6) - Math.min(0.6, Math.log(VOCAB[w]) / 12);
+      if (s < bs) { bs = s; best = w; }
+    });
+    return (FIXES[t] = best);
+  }
+  function correct(q, ts) {
+    var fixes = [], out = ts.map(function (t) {
+      if (!/^[a-z]{4,}$/.test(t) || SYN[t] || q.indexOf('"' + t + '"') >= 0) return t;
+      if (!VOCAB) buildVocab();
+      if (isWordStart(t)) return t;
+      if (t.length > 6 && DB.some(function (r) { return hasTerm(r, t); })) return t;   // two words typed as one
+      var w = nearest(t);
+      if (!w) return t;
+      w = HYPHEN[w] || w;
+      fixes.push([t, w]);
+      return w;
+    });
+    return { ts: out, fixes: fixes };
+  }
+
   function matches(r, ts) {
     for (var i = 0; i < ts.length; i++) if (!hasTerm(r, ts[i])) return false;
     return true;
@@ -149,20 +225,22 @@
   function score(r, ts, qc) {
     var s = 0, cites = compact(r.citations.join(' '));
     if (qc.length > 5 && cites.indexOf(qc) >= 0) s += 50;
+    var title = (r.title || '').toLowerCase(), heading = (r.heading || '').toLowerCase(), topic = (r.topic || '').toLowerCase(), text = r.text.toLowerCase();
     ts.forEach(function (t) {
-      var tc = compact(t);
-      if (cites.indexOf(tc) >= 0) s += 6;
-      if ((r.title || '').toLowerCase().indexOf(t) >= 0) s += 4;
-      if ((r.heading || '').toLowerCase().indexOf(t) >= 0) s += 4;
-      if ((r.topic || '').toLowerCase().indexOf(t) >= 0) s += 3;
-      if (r.text.toLowerCase().indexOf(t) >= 0) s += 1;
+      // the word as typed counts fully; another spelling or form of it counts a little less
+      var has = function (field, pts) {
+        if (field.indexOf(t) >= 0) return pts;
+        return SYN[t] && SYN[t].some(function (w) { return field.indexOf(w) >= 0; }) ? pts * 0.8 : 0;
+      };
+      if (cites.indexOf(compact(t)) >= 0) s += 6;
+      s += has(title, 4) + has(heading, 4) + has(topic, 3) + has(text, 1);
     });
     return s;
   }
 
   function filtered(st) {
     var state = st || current;
-    var ts = terms(state.q), qc = compact(state.q);
+    var fixed = correct(state.q.toLowerCase(), terms(state.q)), ts = fixed.ts, qc = compact(state.q);
     var list = DB.filter(function (r) {
       if (state.id) return r.id === state.id;
       if (state.cite) return r.citations.indexOf(state.cite) >= 0 || r.relied.indexOf(state.cite) >= 0 || r.contrary.indexOf(state.cite) >= 0;
@@ -186,7 +264,7 @@
       list.forEach(function (r) { r._s = score(r, ts, qc); });
       list.sort(function (a, b) { return b._s - a._s || a._i - b._i; });
     }
-    return { list: list, ts: ts };
+    return { list: list, ts: ts, fixes: fixed.fixes };
   }
 
   /* ---------- render ---------- */
@@ -210,6 +288,7 @@
     syncControls();
     var res = filtered(), list = res.list, ts = res.ts;
     renderStatus(list.length);
+    renderSpelling(res.fixes, list.length);
     renderCitePanel();
     renderListPanel(list);
     $('filtersDone').textContent = 'Show ' + list.length + (list.length === 1 ? ' entry' : ' entries');
@@ -235,6 +314,16 @@
     var c = {}; Object.keys(state).forEach(function (k) { c[k] = state[k]; });
     Object.keys(changes).forEach(function (k) { c[k] = changes[k]; });
     return c;
+  }
+  function renderSpelling(fixes, n) {
+    var el = $('spelling');
+    el.hidden = !fixes.length || !n;
+    if (el.hidden) { el.innerHTML = ''; return; }
+    var exact = state.q;
+    fixes.forEach(function (f) { exact = exact.replace(new RegExp('(^|\\s)' + f[0] + '(?=\\s|$)', 'gi'), '$1"' + f[0] + '"'); });
+    el.innerHTML = 'Showing results for ' + fixes.map(function (f) { return '<strong>' + esc(f[1]) + '</strong>'; }).join(' and ') +
+      '. <button type="button" class="try-exact" data-try="' + esc(JSON.stringify({ q: exact })) + '">Search for ' +
+      fixes.map(function (f) { return '“' + esc(f[0]) + '”'; }).join(' and ') + ' as typed</button>';
   }
   function noResults(ts) {
     var tries = [];
@@ -500,6 +589,9 @@
       if (k === 'years') { c.from = ''; c.to = ''; } else c[k] = '';
       if (k === 'subject') c.topic = '';
       set(c);
+    });
+    $('spelling').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-try]'); if (b) go(JSON.parse(b.getAttribute('data-try')));
     });
     $('cards').addEventListener('click', function (e) {
       var tr = e.target.closest('[data-try]');
